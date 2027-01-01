@@ -45,12 +45,25 @@ export function isCorrect(q: Pick<Question, 'type' | 'answer'>, given: string): 
   return keyValues(q.answer).some((k) => typedMatches(given, k));
 }
 
+/** True when the answer is the right kind for the question: a letter, or a number to type. */
+export const fits = (type: Question['type'], answer: string) =>
+  type === 'mc' ? isLetter(answer) : keyValues(answer).length > 0 && keyValues(answer).every((k) => toNumber(k) !== null);
+
+/** True when two keys give the same answer, even if written differently, such as 1/2 and 0.5. */
+export const sameAnswer = (type: Question['type'], a: string, b: string) => type === 'mc'
+  ? a.trim().toLowerCase() === b.trim().toLowerCase()
+  : keyValues(a).some((x) => keyValues(b).some((y) => typedMatches(x, y) || typedMatches(y, x)));
+
+const show = (q: Pick<Question, 'type'>, a: string) => (q.type === 'mc' ? a.toUpperCase() : a);
+
 /** Why a question needs a human look before the test can be trusted. */
-export function problem(q: Pick<Question, 'type' | 'answer' | 'sure'>): string | null {
+export function problem(q: Pick<Question, 'type' | 'answer' | 'sure' | 'uploaded'>): string | null {
   if (!q.answer.trim()) return 'No answer found in the key.';
   if (q.type === 'mc' && !isLetter(q.answer)) return `This is multiple choice, but the key says "${q.answer}".`;
-  if (q.type === 'spr' && !keyValues(q.answer).every((k) => toNumber(k) !== null))
-    return `This needs a typed number, but the key says "${q.answer}".`;
-  if (!q.sure) return q.type === 'spr' ? 'Typed answers are easy to misread. Compare it with the key.' : 'The answer was hard to read. Compare it with the key.';
-  return null;
+  if (!fits(q.type, q.answer)) return `This needs a typed number, but the key says "${q.answer}".`;
+  if (q.sure) return null;
+  if (q.uploaded) return sameAnswer(q.type, q.answer, q.uploaded)
+    ? `Your uploaded key says ${show(q, q.answer)}, but the PDF's own key couldn't confirm it. Solve it once to be sure.`
+    : `The keys disagree: the scan read ${show(q, q.answer)} from the PDF, your uploaded key says ${show(q, q.uploaded)}.`;
+  return q.type === 'spr' ? 'Typed answers are easy to misread. Compare it with the key.' : 'The answer was hard to read. Compare it with the key.';
 }

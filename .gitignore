@@ -8,3 +8,6 @@ dist
 
 # Never publish test PDFs: the questions may be copyrighted.
 *.pdf
+
+# Answer keys belong to the tests they came from.
+*answer key*.txt

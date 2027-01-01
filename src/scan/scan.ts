@@ -1,7 +1,7 @@
 import { createScheduler, createWorker, PSM, type Page as TPage, type Worker } from 'tesseract.js';
 import { guessDomain, looksVerbal } from './classify.ts';
 import { groupKey, keyGrid, looksLikeKey, moduleStarts, voteColumn, type KeyEntry } from './key.ts';
-import { cutPage, toGray, wordsIn, type Gray, type Piece } from './layout.ts';
+import { cutPage, linesOfText, toGray, wordsIn, type Gray, type Piece } from './layout.ts';
 import { minutesFor } from '../pace.ts';
 import { makeCanvas, openPdf, shootPage } from './pdf.ts';
 import type { Module, Question, Rect, Section, Test, Word } from '../types.ts';
@@ -54,6 +54,8 @@ async function readBadges(w: Worker, list: Found[]) {
     if (f && n >= 1 && n <= 60) f.n = n;
   }
 }
+
+const KEY_MODE = { tessedit_pageseg_mode: PSM.SINGLE_BLOCK, tessedit_char_whitelist: '0123456789abcdABCDMVerblth()-/. ' };
 
 async function readKeyPage(w: Worker, page: HTMLCanvasElement, g: Gray): Promise<KeyEntry[]> {
   const entries: KeyEntry[] = [];
@@ -144,10 +146,7 @@ export async function scanPdf(file: File, report: (p: Progress) => void): Promis
     if (keyPages.length) {
       say(total, 'Reading the answer key');
       await startOcr();
-      await numbers[0].setParameters({
-        tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
-        tessedit_char_whitelist: '0123456789abcdABCDMVerblth()-/. ',
-      });
+      await numbers[0].setParameters(KEY_MODE);
       for (const k of keyPages) keys.push({ page: k.page, entries: await readKeyPage(numbers[0], k.canvas!, grayOf(k.canvas!)) });
     }
   } finally {
@@ -208,4 +207,41 @@ export async function scanPdf(file: File, report: (p: Progress) => void): Promis
     test: { id, name: '', file: file.name, createdAt: Date.now(), scale: Math.min(1, 15 / median), pages: sizes, modules },
     pages: blobs,
   };
+}
+
+/** Reads an answer key from a PDF or a picture as plain text. `scanned` is true if any of it was read from a picture. */
+export async function readKeyPicture(file: File): Promise<{ text: string; scanned: boolean }> {
+  const text: string[] = [];
+  const pictures: HTMLCanvasElement[] = [];
+  if (file.type.startsWith('image/')) {
+    const bitmap = await createImageBitmap(file);
+    const { canvas, ctx } = makeCanvas(bitmap.width, bitmap.height);
+    ctx.drawImage(bitmap, 0, 0);
+    pictures.push(canvas);
+  } else {
+    const pdf = await openPdf(await file.arrayBuffer());
+    try {
+      // A key is short. Reading only the last pages keeps a whole test PDF from being scanned here.
+      for (let n = Math.max(1, pdf.numPages - 5); n <= pdf.numPages; n++) {
+        const shot = await shootPage(pdf, n);
+        if (shot.hasText) text.push(linesOfText(shot.words));
+        else pictures.push(shot.canvas);
+      }
+    } finally {
+      await pdf.loadingTask.destroy();
+    }
+  }
+  if (pictures.length) {
+    const w = await createWorker('eng');
+    try {
+      await w.setParameters(KEY_MODE);
+      for (const p of pictures) {
+        const entries = (await readKeyPage(w, p, grayOf(p))).filter((e) => e.answer);
+        text.push(entries.map((e) => `${e.n}. ${e.answer}`).join('\n'));
+      }
+    } finally {
+      await w.terminate();
+    }
+  }
+  return { text: text.join('\n'), scanned: pictures.length > 0 };
 }

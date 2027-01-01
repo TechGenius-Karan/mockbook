@@ -144,9 +144,8 @@ const inside = (w: Word, r: Rect) => {
   return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
 };
 
-/** Words inside a box, in reading order. */
-export function wordsIn(words: Word[], r: Rect): Word[] {
-  const sorted = words.filter((w) => inside(w, r)).sort((a, b) => a.y + a.h / 2 - b.y - b.h / 2);
+function groupLines(words: Word[]): Word[][] {
+  const sorted = [...words].sort((a, b) => a.y + a.h / 2 - b.y - b.h / 2);
   const lines: Word[][] = [];
   for (const w of sorted) {
     const last = lines[lines.length - 1];
@@ -154,8 +153,14 @@ export function wordsIn(words: Word[], r: Rect): Word[] {
     if (ref && Math.abs(ref.y + ref.h / 2 - w.y - w.h / 2) < Math.max(ref.h, w.h) * 0.6) last.push(w);
     else lines.push([w]);
   }
-  return lines.flatMap((l) => l.sort((a, b) => a.x - b.x));
+  return lines.map((l) => l.sort((a, b) => a.x - b.x));
 }
+
+/** Words inside a box, in reading order. */
+export const wordsIn = (words: Word[], r: Rect): Word[] => groupLines(words.filter((w) => inside(w, r))).flat();
+
+/** All the words on a page as text, one line per printed line. */
+export const linesOfText = (words: Word[]) => groupLines(words).map((l) => l.map((w) => w.t).join(' ')).join('\n');
 
 /** Options drawn as outlined boxes, as on a Bluebook screenshot. */
 function boxedOptions(g: Gray, s: Strip, top: number, bottom: number) {

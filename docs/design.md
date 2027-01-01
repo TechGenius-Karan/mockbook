@@ -36,4 +36,6 @@ The calculators are Desmos's public [College Board pages](https://www.desmos.com
 
 ## Storage
 
+**Second key (`src/keys.ts`).** `parseKey` reads a whole test's answers from text, and `compareKey` sets them against the current key. A match confirms the answer. A difference keeps the current answer and flags it. An answer of the wrong kind, such as a letter for a typed question, is replaced and flagged. There is no built-in AI call, because that would need an API key and would send the PDF to a server.
+
 Tests, page pictures and attempts are in IndexedDB (`src/db.ts`). Reports are worked out from the current answer key each time they open, so correcting an answer also corrects past reports.

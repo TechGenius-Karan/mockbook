@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { keyValues, problem } from '../answers.ts';
 import { getAttempt, getTest } from '../db.ts';
+import { moduleTitle } from '../keys.ts';
 import { results, type Row } from '../results.ts';
 import type { Estimate } from '../score.ts';
 import { DOMAINS, domainsOf, emptyResponse, SECTION_NAME, type Attempt, type Section, type Test } from '../types.ts';
 import { Close, Download } from '../ui/icons.tsx';
 import { QuestionView } from '../ui/QuestionView.tsx';
-import { day } from './Home.tsx';
+import { CALCULATOR, day } from './Home.tsx';
 
 type Tab = 'all' | Section;
 type Sort = { by: 'question' | 'answer' | 'domain'; down: boolean };
@@ -87,6 +88,12 @@ function Details({ test, attempt }: { test: Test; attempt: Attempt }) {
           <Score name="Math" e={r.math} range="200 to 800" />
         </div>
         <p className="fine">These scores are estimates. They come from College Board's published table for paper practice tests, and the real test is adaptive, so an official score could differ.</p>
+        <div className="raw"><h2>Correct answers per module</h2>
+          <ul>{test.modules.map((m, i) => {
+            const mine = r.rows.filter((x) => m.questions.includes(x.q));
+            return <li key={i}><span>{moduleTitle(test.modules, i)}</span><b>{mine.filter((x) => x.correct).length}</b> of {mine.length}</li>;
+          })}</ul>
+          <p className="no-print">For a second estimate, enter these in <a href={CALCULATOR} target="_blank" rel="noreferrer">OnePrep's score calculator</a>.</p></div>
         {unchecked > 0 && <p className="warn">{unchecked} {unchecked === 1 ? 'answer in the key has' : 'answers in the key have'} not been checked. <a href={`#/check/${test.id}`}>Check them</a> and this report updates.</p>}
 
         <div className="tabs" role="tablist" aria-label="Section">

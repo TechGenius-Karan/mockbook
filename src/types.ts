@@ -36,6 +36,8 @@ export interface Question {
   keyAt: { page: number; rect: Rect } | null;
   /** True once the answer was read consistently or a person confirmed it. */
   sure: boolean;
+  /** The answer from a second key the user uploaded, kept to show where the two disagree. */
+  uploaded?: string;
   domain: Domain;
   /** Show the whole page instead of the cut-out pieces. */
   whole: boolean;

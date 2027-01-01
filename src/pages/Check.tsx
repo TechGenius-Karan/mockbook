@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { problem } from '../answers.ts';
+import { problem, sameAnswer } from '../answers.ts';
 import { getTest, putTest } from '../db.ts';
 import { Flag } from '../ui/icons.tsx';
 import { Pic } from '../ui/Pic.tsx';
@@ -7,13 +7,15 @@ import { LETTERS, QuestionView } from '../ui/QuestionView.tsx';
 import { DOMAINS, domainsOf, emptyResponse, SECTION_NAME, type Domain, type Module, type Question, type Section, type Test } from '../types.ts';
 import { guessDomain } from '../scan/classify.ts';
 import { minutesFor } from '../pace.ts';
-import { readPasted } from '../scan/key.ts';
+import { moduleTitle } from '../keys.ts';
+import { KeyUpload } from '../ui/KeyUpload.tsx';
 
 /** Before and after: the original page beside what was detected, with everything editable. */
-export function Check({ id }: { id: string }) {
+export function Check({ id, adding }: { id: string; adding: boolean }) {
   const [test, setTest] = useState<Test | null | undefined>(null);
   const [at, setAt] = useState<[number, number]>([0, 0]);
-  const [paste, setPaste] = useState<string | null>(null);
+  const [keyOpen, setKeyOpen] = useState(adding);
+  const [news, setNews] = useState('');
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -44,16 +46,21 @@ export function Check({ id }: { id: string }) {
   const todo = all.filter((a) => problem(a.x));
   const here = all.findIndex((a) => a.i === at[0] && a.j === qi);
   const step = (d: number) => { const n = all[here + d]; if (n) setAt([n.i, n.j]); };
-  const confirmNext = () => {
+  const closeKey = () => {
+    setKeyOpen(false);
+    // Drop the "/key" so a refresh doesn't open the window again.
+    history.replaceState(null, '', `#/check/${id}`);
+  };
+  const confirmNext = (answer = q.answer) => {
     const next = all.slice(here + 1).concat(all.slice(0, here)).find((a) => problem(a.x));
-    save(withQuestion({ sure: true }), next ? [next.i, next.j] : at);
+    save(withQuestion({ answer, sure: true }), next ? [next.i, next.j] : at);
   };
 
   const issue = problem(q);
   const canConfirm = issue !== null && problem({ ...q, sure: true }) === null;
   const size = test.pages[q.page];
   const keySize = q.keyAt && test.pages[q.keyAt.page];
-  const moduleName = (i: number) => `${SECTION_NAME[test.modules[i].section]} ${test.modules.slice(0, i + 1).filter((m) => m.section === test.modules[i].section).length}`;
+  const moduleName = (i: number) => moduleTitle(test.modules, i);
 
   const setSection = (section: Section) => save(test.modules.map((m, i) => (i !== at[0] ? m : {
     section, minutes: minutesFor(section, m.questions.length),
@@ -68,21 +75,16 @@ export function Check({ id }: { id: string }) {
     save(test.modules.flatMap((m, i) => (i === at[0] ? [] : i === at[0] - 1 ? [{ ...m, minutes: minutesFor(m.section, questions.length), questions }] : [m])),
       [at[0] - 1, before.questions.length + qi]);
   };
-  const applyPaste = () => {
-    const answers = readPasted(paste ?? '');
-    save(test.modules.map((m, i) => (i !== at[0] ? m : { ...m, questions: m.questions.map((x, j) => (answers[j] ? { ...x, answer: answers[j], sure: true } : x)) })));
-    setPaste(null);
-  };
-  const pasted = paste ? readPasted(paste).length : 0;
-
   return (
     <main className="page wide check">
       <p><a href="#/">Your tests</a></p>
       <div className="check-head">
         <div><h1>Check the scan: {test.name}</h1>
           <p>{todo.length ? `${todo.length} of ${all.length} answers need a look.` : `All ${all.length} answers are ready.`} This page shows the answers.</p></div>
-        <a className="primary" href={`#/take/${test.id}`}>Take test</a>
+        <div className="actions"><button className="pill" onClick={() => setKeyOpen(true)}>Check with a second key</button>
+          <a className="primary" href={`#/take/${test.id}`}>Take test</a></div>
       </div>
+      {news && <p className="good-news" role="status">{news}</p>}
       {failed && <p className="warn" role="alert">Your last change was not saved. Check that this browser has storage space left.</p>}
 
       <div className="check-grid">
@@ -120,7 +122,12 @@ export function Check({ id }: { id: string }) {
                 <Pic test={{ ...test, scale: 1.4 }} page={q.keyAt.page} alt={`Key entry for question ${qi + 1}`}
                   rect={{ x: Math.max(0, q.keyAt.rect.x - 6), y: Math.max(0, q.keyAt.rect.y - 5), w: Math.min(keySize.w - q.keyAt.rect.x + 6, q.keyAt.rect.w + 12), h: q.keyAt.rect.h + 10 }} /></div>
             )}
-            {canConfirm && <button className="primary" onClick={confirmNext}>Looks right</button>}
+            {q.uploaded && (
+              <div className="field"><span>In your uploaded key</span>
+                <span className="other-key"><b>{q.type === 'mc' ? q.uploaded.toUpperCase() : q.uploaded}</b>
+                  {!sameAnswer(q.type, q.answer, q.uploaded) && <button className="pill small" onClick={() => confirmNext(q.uploaded)}>Use this</button>}</span></div>
+            )}
+            {canConfirm && <button className="primary" onClick={() => confirmNext()}>{q.uploaded && !sameAnswer(q.type, q.answer, q.uploaded) ? `Keep ${q.type === 'mc' ? q.answer.toUpperCase() : q.answer}` : 'Looks right'}</button>}
             <label className="field"><span>Question type</span>
               <select value={q.type} onChange={(e) => edit({ type: e.target.value as Question['type'] })}>
                 <option value="mc">Multiple choice</option><option value="spr">Typed answer</option></select></label>
@@ -146,7 +153,6 @@ export function Check({ id }: { id: string }) {
               <label className="field"><span>Minutes for this module</span>
                 <input key={at[0] + '-' + mod.minutes} type="number" min={1} max={180} defaultValue={mod.minutes}
                   onBlur={(e) => { const minutes = Math.round(+e.target.value); if (minutes >= 1 && minutes <= 180) save(test.modules.map((m, i) => (i === at[0] ? { ...m, minutes } : m))); else e.target.value = String(mod.minutes); }} /></label>
-              <button className="pill small" onClick={() => setPaste('')}>Paste answers for this module</button>
               {qi > 0 && <button className="pill small" onClick={splitHere}>Start a new module at this question</button>}
               {at[0] > 0 && <button className="pill small" onClick={joinPrevious}>Join with the previous module</button>}
               {all.length > 1 && <button className="pill small danger" onClick={() => {
@@ -157,17 +163,14 @@ export function Check({ id }: { id: string }) {
         </div>
       </div>
 
-      {paste !== null && (
-        <div className="modal" role="dialog" aria-modal="true" aria-label="Paste answers" onKeyDown={(e) => { if (e.key === 'Escape') setPaste(null); }}>
-          <div className="card">
-            <h2>Paste answers for {moduleName(at[0])}</h2>
-            <p>Use any of these: "1a 2b 3(28)", "1. A", or just the answers in order.</p>
-            <textarea autoFocus rows={8} aria-label="Answers" value={paste} onChange={(e) => setPaste(e.target.value)} />
-            <p>{pasted ? `${pasted} answers found for ${mod.questions.length} questions.` : 'No answers yet.'}</p>
-            <div className="actions"><button className="primary" disabled={!pasted} onClick={applyPaste}>Use these answers</button>
-              <button className="pill" onClick={() => setPaste(null)}>Cancel</button></div>
-          </div>
-        </div>
+      {keyOpen && (
+        <KeyUpload modules={test.modules} file={test.file} current={at[0]} onClose={closeKey} onApply={(c) => {
+          const m = c.modules.findIndex((x) => x.questions.some(problem));
+          save(c.modules, m < 0 ? at : [m, c.modules[m].questions.findIndex((x) => problem(x))]);
+          closeKey();
+          const all = c.modules.flatMap((x) => x.questions), todo = all.filter(problem).length;
+          setNews(`Key added. ${all.length - todo} of ${all.length} answers are ready${todo ? `, and ${todo} ${todo === 1 ? 'needs' : 'need'} your decision` : ''}.`);
+        }} />
       )}
     </main>
   );
