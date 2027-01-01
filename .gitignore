@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.log
+.playwright-mcp
+
+# Never publish test PDFs: the questions may be copyrighted.
+*.pdf
