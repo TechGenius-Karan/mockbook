@@ -19,7 +19,7 @@ Other module lengths keep the same pace: 33 questions get 39 minutes. Adaptive s
 1. **`pdf.ts`** draws each page. If a see-through image lies over a solid one, as with a watermark, only the solid one is drawn.
 2. **`layout.ts`** finds question headers (a dark number badge beside a light bar), then cuts out the passage, question and options by looking at pixels. PDFs with real text also use the positions of `A)` to `D)`.
 3. **`scan.ts`** runs Tesseract on picture pages. The text is used for highlighting, screen readers and guessing categories. It is never shown as the question.
-4. **`key.ts`** reads each column of the answer key three times at different sizes. Row position decides the question number. Readings that disagree are marked unsure, and typed answers always ask for a look, because OCR can misread a digit the same way every time.
+4. **`key.ts`** reads each column of the answer key three times at different sizes. Row position decides the question number. Readings that disagree are marked unsure, and typed answers always ask for a look, because OCR can misread a digit the same way every time. If the number of key sections doesn't match the number of modules, the answers are left blank instead of landing on the wrong module.
 5. **`classify.ts`** guesses the section and content domain from the wording.
 
 A page that can't be cut is kept as a whole-page question rather than dropped.

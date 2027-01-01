@@ -13,11 +13,30 @@ function bands(length: number, gap: number, hasInk: (i: number) => boolean) {
   return out;
 }
 
-/** An answer key page as columns of rows, found by the blank space between them. */
+/**
+ * An answer key page as columns of rows. Columns are found from the stacked answers, because
+ * headings are wider and can nearly touch. Each boundary is the widest blank gap between two stacks.
+ */
 export function keyGrid(g: Gray): { column: Rect; rows: Rect[] }[] {
   const ink = (x: number, y: number) => g.d[y * g.w + x] < 140;
-  const col = (x: number) => { for (let y = 0; y < g.h; y++) if (ink(x, y)) return true; return false; };
-  return bands(g.w, g.w * 0.028, col).map(([x0, x1]) => {
+  const span = Array.from({ length: g.w }, (_, x) => {
+    let top = -1, end = -1;
+    for (let y = 0; y < g.h; y++) if (ink(x, y)) { if (top < 0) top = y; end = y; }
+    return top < 0 ? 0 : end - top + 1;
+  });
+  const stacks = bands(g.w, g.w * 0.028, (x) => span[x] > g.h * 0.1);
+  const cuts = [0, ...stacks.slice(1).map(([next], i) => {
+    let cut = next, best = 0, run = 0;
+    for (let x = stacks[i][1]; x < next; x++) {
+      run = span[x] ? 0 : run + 1;
+      if (run > best) { best = run; cut = x + 1 - Math.floor(run / 2); }
+    }
+    return cut;
+  }), g.w];
+  return stacks.map((_, i) => {
+    let x0 = cuts[i], x1 = cuts[i + 1];
+    while (!span[x0]) x0++;
+    while (!span[x1 - 1]) x1--;
     const row = (y: number) => { for (let x = x0; x < x1; x++) if (ink(x, y)) return true; return false; };
     const rows = bands(g.h, 2, row).filter(([a, b]) => b - a > g.h * 0.006)
       .map(([a, b]) => ({ x: x0, y: a, w: x1 - x0, h: b - a }));

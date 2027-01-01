@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupKey, moduleStarts, readKeyLine, readPasted, voteColumn } from './key.ts';
+import { groupKey, keyGrid, moduleStarts, readKeyLine, readPasted, voteColumn } from './key.ts';
 
 const count = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
@@ -34,4 +34,13 @@ test('accepts pasted answers in several shapes', () => {
   assert.deepEqual(readPasted('1. A\n2. 3/4\n3. -15'), ['a', '3/4', '-15']);
   assert.deepEqual(readPasted('1(11) 2b 3(-38)'), ['11', 'b', '-38']);
   assert.deepEqual(readPasted('a b c 12 d'), ['a', 'b', 'c', '12', 'd']);
+});
+
+test('headings that nearly touch do not join two columns of answers', () => {
+  const g = { w: 600, h: 1000, d: new Uint8Array(600 * 1000).fill(255) };
+  const box = (x: number, y: number, w: number, h: number) => { for (let j = y; j < y + h; j++) g.d.fill(0, j * g.w + x, j * g.w + x + w); };
+  // Headings at 40-190 and 200-340, only 10 apart, over answers at 40-80 and 200-240.
+  box(40, 10, 150, 20); box(200, 14, 140, 20);
+  for (let i = 0; i < 20; i++) { box(40, 60 + i * 40, 40, 20); box(200, 70 + i * 44, i === 9 ? 130 : 40, 20); }
+  assert.deepEqual(keyGrid(g).map((c) => [c.column.x, c.column.w, c.rows.length]), [[40, 150, 21], [200, 140, 21]]);
 });

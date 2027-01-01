@@ -1,7 +1,7 @@
 import { createScheduler, createWorker, PSM, type Page as TPage, type Worker } from 'tesseract.js';
 import { guessDomain, looksVerbal } from './classify.ts';
 import { groupKey, keyGrid, looksLikeKey, moduleStarts, voteColumn, type KeyEntry } from './key.ts';
-import { cutPage, linesOfText, toGray, wordsIn, type Gray, type Piece } from './layout.ts';
+import { cutPage, linesOfText, toGray, trim, wordsIn, type Gray, type Piece } from './layout.ts';
 import { minutesFor } from '../pace.ts';
 import { makeCanvas, openPdf, shootPage } from './pdf.ts';
 import type { Module, Question, Rect, Section, Test, Word } from '../types.ts';
@@ -33,7 +33,7 @@ function masked(src: HTMLCanvasElement, rects: Rect[]) {
   return canvas;
 }
 
-interface Found { page: number; piece: Piece; words: Word[]; n: number | null; badge: HTMLCanvasElement | null }
+interface Found { page: number; piece: Piece; words: Word[]; n: number | null; badge: HTMLCanvasElement | null; joined?: boolean }
 
 /** Reads many question numbers at once: the badges are stacked into one tall picture. */
 async function readBadges(w: Worker, list: Found[]) {
@@ -155,6 +155,33 @@ export async function scanPdf(file: File, report: (p: Progress) => void): Promis
     await pdf.loadingTask.destroy();
   }
 
+  // A page without a header between questions 21 and 22 is the rest of question 21: put it underneath.
+  for (const l of [...loose]) {
+    const before = found.filter((f) => f.page === l.page - 1), next = found.find((f) => f.page === l.page + 1);
+    const f = before[0];
+    if (l.canvas || before.length !== 1 || f.piece.options || !f.n || next?.n !== f.n + 1) continue;
+    const [top, rest] = await Promise.all([blobs[f.page], blobs[l.page]].map((b) => createImageBitmap(b)));
+    const { stem } = f.piece;
+    // All the ink under the question's column, whatever the page was cut into.
+    const inked = (b: ImageBitmap, y: number) => {
+      const { canvas, ctx } = makeCanvas(b.width, b.height);
+      ctx.drawImage(b, 0, 0);
+      return trim(grayOf(canvas), { x: stem.x, y, w: stem.w, h: b.height - y });
+    };
+    const first = inked(top, stem.y), more = inked(rest, 0);
+    if (!first || !more) continue;
+    const seam = first.y + first.h;
+    const { canvas, ctx } = makeCanvas(top.width, seam + more.h + 20);
+    ctx.drawImage(top, 0, 0, top.width, seam, 0, 0, top.width, seam);
+    ctx.drawImage(rest, 0, more.y, rest.width, more.h, 0, seam, rest.width, more.h);
+    blobs[f.page] = await blobOf(canvas);
+    sizes[f.page] = { w: canvas.width, h: canvas.height };
+    f.piece = { ...f.piece, stem: { ...stem, h: seam + more.h - stem.y }, type: 'mc' };
+    f.words = [...f.words, ...l.words.map((w) => ({ ...w, y: w.y - more.y + seam }))];
+    f.joined = true;
+    loose.splice(loose.indexOf(l), 1);
+  }
+
   // Never drop a page silently. With one question per page (or no recognisable headers at all),
   // a page that could not be cut becomes a whole-page question, flagged on the check screen.
   const cutPages = new Set(found.map((f) => f.page)).size;
@@ -171,7 +198,9 @@ export async function scanPdf(file: File, report: (p: Progress) => void): Promis
   found.sort((a, b) => a.page - b.page || order.get(a)! - order.get(b)!);
   const id = crypto.randomUUID();
   const starts = moduleStarts(found.map((f) => f.n));
-  const keyGroups = groupKey(keys.flatMap((k) => k.entries.map((e) => ({ ...e, page: k.page }))));
+  const read = groupKey(keys.flatMap((k) => k.entries.map((e) => ({ ...e, page: k.page }))));
+  // With a section missing, every later one would land on the wrong module. Blank is better than wrong.
+  const keyGroups = read.length === starts.length ? read : [];
 
   const modules = starts.map((start, m): Module => {
     const mine = found.slice(start, starts[m + 1] ?? found.length);
@@ -186,7 +215,7 @@ export async function scanPdf(file: File, report: (p: Progress) => void): Promis
         answer: entry?.answer ?? '',
         keyAt: entry ? { page: entry.page, rect: entry.rect } : null,
         // OCR can misread a number the same way every time, so typed answers always get a human look.
-        sure: type === 'mc' && (entry?.sure ?? false),
+        sure: type === 'mc' && !f.joined && (entry?.sure ?? false),
         domain: guessDomain(section, words.map((w) => w.t).join(' ')),
         whole: false,
       };
